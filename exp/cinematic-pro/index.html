@@ -108,7 +108,7 @@ const NS=(document.querySelector('meta[name=cp-ns]')||{}).content||'';
 const W=1080,H=1920,FPS=30,MW=540,MH=960,GOLD='#d4af37';
 const $=id=>document.getElementById(id);
 let D=15,N=D*FPS;const HP=new URLSearchParams(location.hash.slice(1));
-const RES=Math.max(180,Math.min(1080,+HP.get('res')||720)),SCL=RES/W,CW=RES,CH=Math.round(RES*H/W);
+const RES=Math.max(180,Math.min(1080,+HP.get('res')||1080)),SCL=RES/W,CW=RES,CH=Math.round(RES*H/W);
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),lerp=(a,b,u)=>a+(b-a)*u,ease=u=>u*u*(3-2*u);
 const FF={serif:'"Noto Serif JP","Noto Serif CJK JP","Hiragino Mincho ProN","Yu Mincho",serif',gothic:'"Noto Sans JP","Noto Sans CJK JP","Hiragino Sans","Yu Gothic",sans-serif'};
 const SAFE={x0:86,x1:994,y0:230,y1:1344};
@@ -182,8 +182,18 @@ function capLayout(t){const out=[];const FS=81,MAXW=880;
  return out.filter(o=>o.alpha>0)}
 function logoLayout(t){const a=S.sc[S.sc.length-1].a+.2;if(t<a)return null;const u=clamp((t-a)/.6);return{alpha:ease(u),lineW:360*ease(clamp((t-a-.2)/.6)),y:H*.46}}
 function boxes(t){const r=[];capLayout(t).forEach(o=>r.push({x0:o.x,x1:o.x+o.w,y0:o.y-o.sz*.9,y1:o.y+o.sz*.25}));const l=logoLayout(t);if(l){r.push({x0:W/2-210,x1:W/2+210,y0:l.y-80,y1:l.y+60})}return r}
+/* 字幕の視認性: 字幕位置の背景輝度を測り、帯・縁取り・影を連続的に調整する。暗い背景では何も足さない（高級感を保つ）。測定値は時間で滑らかにして、ちらつきを防ぐ */
+const CAPL={t:-9,v:.3},lumC=document.createElement('canvas');lumC.width=24;lumC.height=12;const lumG=lumC.getContext('2d',{willReadFrequently:true});
+function capStyle(g,t,CL){if(!CL||!CL.length)return null;const box={x0:Math.min(...CL.map(o=>o.x)),x1:Math.max(...CL.map(o=>o.x+o.w)),y0:Math.min(...CL.map(o=>o.y-o.sz*.9)),y1:Math.max(...CL.map(o=>o.y+o.sz*.25))};
+ let m=CAPL.v;try{const cw=g.canvas.width,ch=g.canvas.height,sx=Math.max(0,Math.floor(box.x0*SCL)),sy=Math.max(0,Math.floor(box.y0*SCL)),sw=Math.max(1,Math.min(cw-sx,Math.ceil((box.x1-box.x0)*SCL))),sh=Math.max(1,Math.min(ch-sy,Math.ceil((box.y1-box.y0)*SCL)));
+  lumG.clearRect(0,0,24,12);lumG.drawImage(g.canvas,sx,sy,sw,sh,0,0,24,12);const d=lumG.getImageData(0,0,24,12).data;let q=0;for(let k=0;k<d.length;k+=4)q+=(.2126*d[k]+.7152*d[k+1]+.0722*d[k+2])/255;m=q/288}catch{}
+ const dt=t-CAPL.t;CAPL.v=(dt>0&&dt<=.25)?CAPL.v+(m-CAPL.v)*(1-Math.exp(-dt/.55)):m;CAPL.t=t;
+ const k=clamp((CAPL.v-.25)/.5);return{v:CAPL.v,k,ab:.34*k,sw:k>.02?1.5+5.5*k:0,sa:.5+.45*k,blur:14+6*k,box}}
 function drawCaps(g,t,fade){g.setTransform(SCL,0,0,SCL,0,0);g.textBaseline='alphabetic';g.shadowColor='rgba(0,0,0,.6)';g.shadowBlur=14;g.shadowOffsetY=2;const fa=1-fade;
- capLayout(t).forEach(o=>{g.font=fontOf(o.sz);g.globalAlpha=clamp(o.alpha)*fa;g.fillStyle=o.emph?GOLD:'#fff';g.fillText(o.s,o.x,o.y)});
+ const CL=capLayout(t),cs=capStyle(g,t,CL);
+ if(cs&&cs.ab>.01){const bx=cs.box,cx=(bx.x0+bx.x1)/2,cy=(bx.y0+bx.y1)/2,rx=(bx.x1-bx.x0)/2+170,ry=(bx.y1-bx.y0)/2+70,al=Math.max(...CL.map(o=>clamp(o.alpha)))*fa;g.save();g.shadowBlur=0;g.shadowOffsetY=0;g.translate(cx,cy);g.scale(1,ry/rx);const rg=g.createRadialGradient(0,0,0,0,0,rx);rg.addColorStop(0,`rgba(0,0,0,${cs.ab*al})`);rg.addColorStop(.35,`rgba(0,0,0,${cs.ab*al*.8})`);rg.addColorStop(.7,`rgba(0,0,0,${cs.ab*al*.3})`);rg.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=rg;g.fillRect(-rx,-rx,rx*2,rx*2);g.restore()}
+ if(cs){g.shadowBlur=cs.blur;g.shadowColor=`rgba(0,0,0,${.6+.2*cs.k})`}
+ CL.forEach(o=>{g.font=fontOf(o.sz);g.globalAlpha=clamp(o.alpha)*fa;if(cs&&cs.sw>0){g.lineJoin='round';g.lineWidth=cs.sw*o.sz/81;g.strokeStyle=`rgba(0,0,0,${cs.sa})`;g.strokeText(o.s,o.x,o.y)}g.fillStyle=o.emph?GOLD:'#fff';g.fillText(o.s,o.x,o.y)});
  const l=logoLayout(t);if(l){g.shadowBlur=18;g.globalAlpha=l.alpha;g.fillStyle='#fff';g.font=`700 118px ${FF.serif}`;g.textAlign='center';let s='BEYOND.';if('letterSpacing' in g)g.letterSpacing='14px';g.fillText(s,W/2+7,l.y);if('letterSpacing' in g)g.letterSpacing='0px';g.shadowBlur=0;g.fillStyle=GOLD;g.fillRect(W/2-l.lineW/2,l.y+34,l.lineW,4);g.textAlign='left'}
  g.globalAlpha=1;g.shadowBlur=0;g.shadowOffsetY=0}
 /* ---------- 描画（WebGL: 色調整。非対応端末は2Dで代替） ---------- */
@@ -406,7 +416,7 @@ async function prep(){S.warn=S.warn.filter(w=>/^WebGL/.test(w));if(S.narr){const
 function playMix(dest){AC=AC||new (window.AudioContext||window.webkitAudioContext)({sampleRate:48000});const s=AC.createBufferSource();s.buffer=S.mix;s.connect(dest||AC.destination);return s}
 function loop(cb){return new Promise(res=>{const t0=performance.now();S.ft=[];let last=t0,stall=0;const f=()=>{const n=performance.now(),t=(n-t0)/1000;S.ft.push(n-last);if(n-last>1500)stall=Math.max(stall,n-last);last=n;const i=sceneAt(Math.min(t,D-.001));if(i!==S.cur)startScene(i);renderFrame(Math.min(t,D-.001));cb&&cb(t);if(t<D)requestAnimationFrame(f);else res({stall})};requestAnimationFrame(f)})}
 async function preview(){if(S.busy)return;if(!S.mix)await prep();S.busy=true;try{await (AC||(AC=new AudioContext({sampleRate:48000}))).resume()}catch{}const s=playMix();s.start();say('プレビュー中…');S.cur=-1;await loop();S.busy=false;S.clips.forEach(q=>q&&q.el.pause());say('プレビュー終了。フレーム間隔の平均 '+(S.ft.reduce((a,b)=>a+b,0)/S.ft.length).toFixed(1)+'ms（実機での判定は未確認）')}
-async function exportVideo(){if(S.busy)return null;{const g=rightsGate();if(g){say(g,'w');return null}}if(!S.mix)await prep();S.busy=true;S.left=false;let wl=null;try{wl=await navigator.wakeLock.request('screen')}catch{S.warn.push('画面スリープの防止に失敗しました（書き出し中は画面を消さないでください）')}
+async function exportVideo(){if(S.busy)return null;{const g=rightsGate();if(g){say(g,'w');return null}}if(!S.mix)await prep();{const g2=rightsGate();if(g2){say(g2,'w');return null}}S.busy=true;S.left=false;let wl=null;try{wl=await navigator.wakeLock.request('screen')}catch{S.warn.push('画面スリープの防止に失敗しました（書き出し中は画面を消さないでください）')}
  const vis=()=>{if(document.hidden){S.left=true;try{say('⚠ 書き出し中にアプリを離れました。映像が止まる可能性があります','w')}catch{}}};document.addEventListener('visibilitychange',vis);
  try{await (AC||(AC=new AudioContext({sampleRate:48000}))).resume()}catch{}
  const dest=AC.createMediaStreamDestination(),stream=out.captureStream(FPS);dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
@@ -504,6 +514,7 @@ function perfSummary(r){const f=PF.f.slice().sort((a,b)=>a-b),n=f.length,avg=f.r
 function perfText(){const q=S.perf;return q?'｜【計測】'+q.res+' '+q.dur+'秒: 描画 平均'+q.avgMs+'ms／95%点'+q.p95Ms+'ms／最大'+q.maxMs+'ms、全体'+q.totalSec+'秒、ヒープ最大'+(q.heapMB==null?'取得不可（メモリ監視なし）':q.heapMB+'MB')+'、端末メモリ'+(q.deviceMemGB==null?'取得不可':q.deviceMemGB+'GB')+'、コア'+(q.cores||'?')+'、'+(q.memMon?'メモリ監視あり':'メモリ監視なし')+(q.slow==null?'':'、描画時間の後半/前半比 '+q.slow+'（端末温度の測定ではありません。比が2を超える場合は、負荷・他アプリ・発熱などで遅くなった可能性があります）'):''}
 async function sniff(blob){const u=new Uint8Array(await blob.slice(0,16).arrayBuffer());if(u[0]===0x1A&&u[1]===0x45&&u[2]===0xDF&&u[3]===0xA3)return'webm';if(u[4]===0x66&&u[5]===0x74&&u[6]===0x79&&u[7]===0x70)return'mp4';return'unknown'}
 function exportGuard(i){if(S.abort){const e=new Error('中止');e.code='ABORT';throw e}
+ if(i%15===0){const rg=rightsGate();if(rg){const e=new Error(rg);e.code='RIGHTS';throw e}}
  if(i%15===0&&performance.memory&&performance.memory.jsHeapSizeLimit&&performance.memory.usedJSHeapSize>.85*performance.memory.jsHeapSizeLimit){const e=new Error('メモリ不足');e.code='MEMORY';throw e}
  if(S.hidden){S.hidden=false;try{say('⚠ 書き出し中に画面を離れました。端末によっては書き出しが遅くなる・止まることがあります。画面を点けたままにしてください','w')}catch{}}}
 async function exportOffline(){if(S.busy)return null;{const g=rightsGate();if(g){say(g,'w');return null}}S.busy=true;const st=(m,c)=>say(m,c);
@@ -515,8 +526,8 @@ async function exportOffline(){if(S.busy)return null;{const g=rightsGate();if(g)
    progress:p=>st('H.264+AAC書き出し中 '+Math.round(p*100)+'%')});
   S.busy=false;S.perf=perfSummary(r);const blob=r.blob,rep=BSInspect(await blob.arrayBuffer()),v=await verifyBlob(blob);
   window.CP.lastBlob=blob;const url=URL.createObjectURL(blob);$('dl').href=url;$('dl').download='CINEMATIC-PRO-A-15s-h264.mp4';$('dl').hidden=false;$('dl').textContent='H.264+AAC版を保存';
-  st('書き出し完了（音声符号化: 端末標準AAC／所要 '+(r.T.total/1000).toFixed(1)+'秒＝動画の'+(r.T.total/1000/D).toFixed(2)+'倍）｜【実測】'+rep.tracks.map(t=>t.kind==='video'?t.codec+' '+t.width+'x'+t.height+' '+(t.fps||'?')+'fps':t.codec).join(' + ')+' '+(rep.duration||0).toFixed(1)+'秒｜'+(v.msg||'')+'｜TikTok推奨条件(H.264+AAC+1080x1920+30fps): '+(rep.allOk?'満たす':'満たさない→'+rep.checks.filter(x=>!x[1]).map(x=>x[0]).join('、'))+'（取り込み可否・Android再生は未確認）｜サイズ '+(blob.size/1048576).toFixed(1)+'MB'+perfText(),rep.allOk&&v.ok?'':'w');
-  document.removeEventListener('visibilitychange',vh);return{blob,rep,v,T:r.T}}catch(e){document.removeEventListener('visibilitychange',vh);S.busy=false;S.lastFail={code:e.code||'ERR',msg:e.message};st(e.code==='NO_NATIVE_AAC'?'⚠ '+e.message:e.code==='ABORT'?'書き出しを中止しました。素材・設定・完成済みの動画は残っています':e.code==='MEMORY'?'⚠ 端末のメモリが不足してきたため、安全のため書き出しを止めました。素材・設定・完成済みの動画は残っています。ほかのアプリを閉じてから、解像度を720にして再実行してください':'H.264+AAC書き出しに失敗しました: '+e.message+'。素材・設定・完成済みの動画は残っています。従来の③書き出しも使えます','w');return null}}
+  st((CW<1080?'⚠ 解像度が '+CW+'×'+CH+' です（標準の1080×1920ではありません）｜':'')+'書き出し完了（音声符号化: 端末標準AAC／所要 '+(r.T.total/1000).toFixed(1)+'秒＝動画の'+(r.T.total/1000/D).toFixed(2)+'倍）｜【実測】'+rep.tracks.map(t=>t.kind==='video'?t.codec+' '+t.width+'x'+t.height+' '+(t.fps||'?')+'fps':t.codec).join(' + ')+' '+(rep.duration||0).toFixed(1)+'秒｜'+(v.msg||'')+'｜TikTok推奨条件(H.264+AAC+1080x1920+30fps): '+(rep.allOk?'満たす':'満たさない→'+rep.checks.filter(x=>!x[1]).map(x=>x[0]).join('、'))+'（取り込み可否・Android再生は未確認）｜サイズ '+(blob.size/1048576).toFixed(1)+'MB'+perfText(),rep.allOk&&v.ok?'':'w');
+  document.removeEventListener('visibilitychange',vh);return{blob,rep,v,T:r.T}}catch(e){document.removeEventListener('visibilitychange',vh);S.busy=false;S.lastFail={code:e.code||'ERR',msg:e.message};st(e.code==='RIGHTS'?'⚠ '+e.message:e.code==='NO_NATIVE_AAC'?'⚠ '+e.message:e.code==='ABORT'?'書き出しを中止しました。素材・設定・完成済みの動画は残っています':e.code==='MEMORY'?'⚠ 端末のメモリが不足してきたため、安全のため書き出しを止めました。素材・設定・完成済みの動画は残っています。原因: 端末のメモリ不足です。ほかのアプリを閉じてから、もう一度実行してください。解像度を下げると画質が下がります。下げる場合は、その影響を理解したうえで、ご自身で選んでください':'H.264+AAC書き出しに失敗しました: '+e.message+'。素材・設定・完成済みの動画は残っています。従来の③書き出しも使えます','w');return null}}
 async function verifyBlob(blob){try{const ab=await blob.arrayBuffer(),ctx=new OfflineAudioContext(1,1,48000),b=await ctx.decodeAudioData(ab),x=b.getChannelData(0),sr=b.sampleRate,A=S.sc;
  const nw=S.ln.map(L=>rmsDb(x,L.t0*sr,(L.t0+L.d)*sr)),sil=rmsDb(x,(A[A.length-1].a-.12)*sr,(A[A.length-1].a+.12)*sr),nav=nw.reduce((q,v)=>q+v,0)/Math.max(1,nw.length),ok=!S.narr||(nav>-30&&nav-sil>12);
  return{ok:b.duration>14&&b.duration<16.5&&ok,dur:b.duration,narr:+nav.toFixed(1),sil:+sil.toFixed(1),msg:`書き出したファイルの長さ ${b.duration.toFixed(2)}秒／ナレーション区間 ${nav.toFixed(1)}dB／余韻の無音 ${sil.toFixed(1)}dB`+(ok?'':'（音声の確認が必要）')}}catch(e){return{ok:false,unverified:true,msg:'書き出し後の音声を自動検査できませんでした: '+e.message+'。再生して確認してください'}}}
@@ -524,7 +535,7 @@ async function verifyBlob(blob){try{const ab=await blob.arrayBuffer(),ctx=new Of
 function stats(){const out2=[];S.sc.forEach((s,i)=>{const t=(s.a+s.b)/2;renderFrame(t);const d=og.getImageData(0,0,CW,CH).data;let l=0,sa=0,n=0;for(let k=0;k<d.length;k+=64){const r=d[k],g=d[k+1],b=d[k+2],mx=Math.max(r,g,b),mn=Math.min(r,g,b);l+=(.2126*r+.7152*g+.0722*b)/255;sa+=mx?(mx-mn)/mx:0;n++}out2.push({id:s.id,luma:+(l/n).toFixed(3),sat:+(sa/n).toFixed(3)})});return out2}
 function safeCheck(){let ok=true,worst=null;const bb={x0:1e9,y0:1e9,x1:-1e9,y1:-1e9};for(let f=0;f<N;f++){boxes(f/FPS).forEach(b=>{bb.x0=Math.min(bb.x0,b.x0);bb.y0=Math.min(bb.y0,b.y0);bb.x1=Math.max(bb.x1,b.x1);bb.y1=Math.max(bb.y1,b.y1)})}
  ok=bb.x0>=SAFE.x0&&bb.x1<=SAFE.x1&&bb.y0>=SAFE.y0&&bb.y1<=SAFE.y1;return{ok,bb}}
-function report(){const A=S.sc,ds=A.map(s=>s.b-s.a),r={frames:N,res:CW+'x'+CH+'（書き出しは1080x1920）',scenes:A.length,cuts:A.length-1,asl:+(ds.reduce((q,v)=>q+v,0)/A.length).toFixed(2),cutTimes:A.slice(1).map(s=>+s.a.toFixed(2)),gl:!!GL,safe:safeCheck(),stats:stats(),audio:S.meas,warn:S.warn.slice(),realClips:S.clips.filter(Boolean).length,note:S.clips.some(Boolean)?'実素材を含む':'模擬素材のみ。映像品質の判定には使えません'};
+function report(){const A=S.sc,ds=A.map(s=>s.b-s.a),r={frames:N,res:CW+'x'+CH,scenes:A.length,cuts:A.length-1,asl:+(ds.reduce((q,v)=>q+v,0)/A.length).toFixed(2),cutTimes:A.slice(1).map(s=>+s.a.toFixed(2)),gl:!!GL,safe:safeCheck(),stats:stats(),audio:S.meas,warn:S.warn.slice(),realClips:S.clips.filter(Boolean).length,note:S.clips.some(Boolean)?'実素材を含む':'模擬素材のみ。映像品質の判定には使えません'};
  if(S.ft.length)r.fps=+(1000/(S.ft.reduce((a,b)=>a+b,0)/S.ft.length)).toFixed(1);return r}
 /* ---------- 評価フォーム ---------- */
 const EVI=['映像素材の品質','台本と映像の一致','編集テンポ','字幕デザイン','音響品質','感情への訴求力','映像の滑らかさ','オリジナリティ','ブランドの統一感','作品全体の完成度'];
@@ -539,14 +550,14 @@ $('bPrep').onclick=async()=>{S.mix=null;await prep();renderFrame(4.5)};$('bPrev'
 /* ---------- 解像度切替時の制作データ保護（端末内のみ・APIキーは含まない） ---------- */
 function idbSess(){return new Promise((ok,ng)=>{const r=indexedDB.open(NS+'cp_session',1);r.onupgradeneeded=()=>r.result.createObjectStore('s',{keyPath:'k'});r.onsuccess=()=>ok(r.result);r.onerror=()=>ng(new Error('IndexedDBを開けません'))})}
 async function saveSession(){const rec={k:'last',at:Date.now(),dsc:$('dsc').value,plan:S.base.sc!==SCN0&&!S.dj,dj:S.dj||null,dv:DV,font:S.font,narr:S.narrFile||null,bgm:S.bgmFile?{file:S.bgmFile,src:S.bgm.src,lic:S.bgm.lic}:null,mockNarr:!!S.isMockNarr,bgmMode:S.bgmMode||null,voice:S.voice||null,manual:S.manual||null,syncMode:S.syncMode||null,crop:S.crop&&Object.keys(S.crop).length?S.crop:null,
-  clips:S.clips.map((c,i)=>c&&c.file?{i,file:c.file,src:c.meta.src,url:c.meta.url,by:c.meta.by,lic:c.meta.lic,inp:c.meta.inp}:null).filter(Boolean)};
+  clips:S.clips.map((c,i)=>c&&c.file?{i,file:c.file,src:c.meta.src,url:c.meta.url,by:c.meta.by,lic:c.meta.lic,inp:c.meta.inp,at:c.meta.at||null,ok:c.meta.ok===true,pend:!!c.pend,rv:2,inboxKey:c.inboxKey||null}:null).filter(Boolean)};
  const db=await idbSess();await new Promise((ok,ng)=>{const t=db.transaction('s','readwrite');t.objectStore('s').put(rec);t.oncomplete=ok;t.onerror=()=>ng(new Error('保存に失敗（容量不足の可能性）'));t.onabort=t.onerror})}
 async function applyRec(rec,proj){
  $('dsc').value=rec.dsc;DV=rec.dv||0;if(rec.font){S.font=rec.font;try{$('fnt').value=rec.font}catch{}}if(rec.dj){$('dj').value=rec.dj;importDesign()}else if(rec.plan)applyDirector();
  for(const c of rec.clips){if(c.i>=S.clips.length)continue;
   if(proj){if($('cs'+c.i)&&[...$('cs'+c.i).options].some(o=>o.value===c.src))$('cs'+c.i).value=c.src;$('cu'+c.i).value=c.url;$('cc'+c.i).value=c.by;$('cl'+c.i).value=c.lic;$('ck'+c.i).checked=!!c.ok;$('ci'+c.i).value=c.inp||0;
    await attachClip(c.i,c.file,{src:c.src,url:c.url,by:c.by,lic:c.lic,ok:!!c.ok&&!c.pend,inp:c.inp||0,at:c.at||new Date().toISOString().slice(0,10)},{pend:!!c.pend,inboxKey:c.inboxKey||null})}
-  else{$('cs'+c.i).value=c.src;$('cu'+c.i).value=c.url;$('cc'+c.i).value=c.by;$('cl'+c.i).value=c.lic;$('ck'+c.i).checked=true;$('ci'+c.i).value=c.inp;await useClip(c.i,c.file)}}
+  else{$('cs'+c.i).value=c.src;$('cu'+c.i).value=c.url;$('cc'+c.i).value=c.by;$('cl'+c.i).value=c.lic;const conf=c.rv===2&&c.ok===true&&c.pend===false;$('ck'+c.i).checked=conf;$('ci'+c.i).value=c.inp;await attachClip(c.i,c.file,{src:c.src,url:c.url,by:c.by,lic:c.lic,ok:conf,inp:c.inp||0,at:c.at||new Date().toISOString().slice(0,10)},{pend:!conf,inboxKey:c.inboxKey||null})}}
  if(rec.crop){try{S.crop=rec.crop;S.clips.forEach((q,k)=>{if(q)cropUi(k)})}catch{}}
  if(rec.bgm){try{$('bgs').value=rec.bgm.src;$('bgl').value=rec.bgm.lic;$('bgk').checked=true;await loadBgm(rec.bgm.file)}catch{}}
  if(rec.bgmMode){try{setBgmMode(rec.bgmMode)}catch{}}
@@ -660,7 +671,7 @@ async function directorReview(){if(S.busy)return null;const n=S.sc.length-1,A=S.
  it('広告ディレクター','measured','mot1','冒頭1秒の画面の変化量（0.1秒と0.9秒の差 0-1）',f2(mot)+'｜最初の画面の明るさ '+f2(f0.luma),f0.luma>=DR_TH.firstLuma?'info':'check',mk+'（最初の画面の明るさ '+DR_TH.firstLuma+'以上）','変化量は数値のみ。訴求力の判断ではありません');
  const cps=L.map(l=>{const c=l.toks.map(k=>k[0]).join('').replace(/[、。！？!?]/g,'').length;return f2(c/Math.max(.1,l.d))});
  it('広告ディレクター','measured','cps','字幕の文字量（文字/秒）',cps.join(' / '),'info','基準なし','TikTok公式の「1秒5〜10語」は英語の語数で、日本語への換算根拠が確認できません');
- it('広告ディレクター','design','fmt','出力形式','縦9:16・書き出し1080x1920・音声：'+(S.narr?'ナレーションあり':'ナレーションなし')+'｜BGM：'+bgmEff(),'info',TT+'：縦9:16・720P以上・音声あり','BGMはTikTokで投稿時に追加する運用');
+ it('広告ディレクター','design','fmt','出力形式','縦9:16・書き出し'+CW+'x'+CH+'・音声：'+(S.narr?'ナレーションあり':'ナレーションなし')+'｜BGM：'+bgmEff(),'info',TT+'：縦9:16・720P以上・音声あり','BGMはTikTokで投稿時に追加する運用');
  it('広告ディレクター','design','brand','ブランド表示（BEYOND.）','結びの '+f2(D-A[n].a)+'秒のみ（冒頭・途中の表示なし）','info','基準なし','GoogleのABCDは早く・何度も示すことを推奨（YouTube広告向け。TikTokへの適用は確認できません）。採用するかはオーナー判断');
  ['冒頭で手が止まるか（訴求力）','視聴を続けたくなる構成か（維持）','記憶に残る表現があるか','BEYOND.らしい独自性があるか'].forEach((q,k)=>it('広告ディレクター','human','h'+k,q,'未評価','needs-viewing','人の視聴・投稿後の実データ'));
  /* ======== 素材と権利 ======== */
@@ -719,7 +730,8 @@ async function blindSet(exporter){if(S.busy||!S.base)return null;const ex=export
 async function blindRecover(){const all=await blindList();if(!all.length)return 0;const run=Math.max(...all.map(r=>r.run)),g=all.filter(r=>r.run===run).sort((a,b)=>a.code<b.code?-1:1),L=$('blindl');
  if(L.textContent)return 0;const h=document.createElement('div');h.className='note w';h.textContent='前回のブラインド書き出しで完成していた動画 '+g.length+' 本が端末内に残っています（ページを開き直しても失われません）。';L.appendChild(h);g.forEach(r=>blindLink(L,r.code,r.blob,r.audio,true));return g.length}
 async function sha256Hex(t){try{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}catch{return null}}
-const CP_BUILD='cinematic-pro build 2026-11-28-r10b-am（試験: 複数場面の自動取得・配置／検索5回・動画6本の試験枠／未公開ブランチ）';
+const CP_BUILD='cinematic-pro build 2026-11-28-r11-am（試験: 権利状態の保持・1080p標準・字幕の自動視認性・素材の確認待ち／検索5回・動画6本の試験枠／未公開ブランチ）';
+document.addEventListener('change',e=>{const t=e.target;if(t&&/^cf\d+$/.test(t.id)){const k=$('ck'+t.id.slice(2));if(k)k.checked=false}});
 try{$('bld').textContent='配信版: '+CP_BUILD}catch{}
 async function evidenceRecord(){const k=(S.cmp&&S.cmp.key)||{},res=(window.CP.lastBlind||[]),djt=S.dj||null,mats=[];
  S.clips.forEach((c,i)=>{if(c&&c.el)mats.push({scene:i+1,file:c.name,bytes:c.file?c.file.size:null,url:($('cu'+i)||{}).value||'',credit:($('cc'+i)||{}).value||'',license:($('cl'+i)||{}).value||'',rights:{pending:!!c.pend,provider:(BT.st[i]&&BT.st[i].rec)||null},quality:(()=>{const h=c.el&&!c.rel?c.el.videoHeight:0,w=c.el&&!c.rel?c.el.videoWidth:0,d=c.el&&!c.rel?c.el.duration:0;return{width:w||null,height:h||null,durationSec:d?+d.toFixed(2):null,mbps:d&&c.file?+(c.file.size*8/d/1e6).toFixed(2):null,scaleTo1920:h?+(1920/h).toFixed(2):null}})()})});
@@ -980,6 +992,16 @@ async function chooseVariant(c){const vars=c.vars;if(!vars||vars.length<2)return
 function bstat(i){return BT.st[i]||(BT.st[i]={st:'pending',msg:'',fix:'',cands:[],sel:0,lock:false,rec:null})}
 function sceneSpec(i){const s=S.sc[i],P=S.dj&&window.LASTPLAN&&window.LASTPLAN.scenes&&window.LASTPLAN.scenes[i];return{need:+(s.b-s.a+.3).toFixed(2),queries:((P&&P.queries)||[]).filter(Boolean),avoid:(P&&P.avoid)||[],minH:(P&&P.minHeight)||1080,line:(S.ln[i]&&S.ln[i].toks.map(k=>k[0]).join(''))||s.name}}
 function scoreC(c,need,avoid,minH){const toks=String(c.q).toLowerCase().split(/\s+/).filter(Boolean),tg=(c.tags||[]).join(' ').toLowerCase(),kw=toks.length?toks.filter(t=>tg.includes(t)).length/toks.length:0,portrait=c.h>=c.w?1:.35,res=Math.min(1,(c.fh||c.h||0)/((minH||1080)*16/9)),dur=c.dur>=need?1:Math.max(0,(c.dur||0)/need),bad=(avoid||[]).some(a=>a&&tg.includes(String(a).toLowerCase()));return{kw,portrait,res,dur,bad,score:Math.round(100*(.4*kw+.3*portrait*res+.3*dur))}}
+/* 意味の一致の確認（映像の内容は見ない。検索語とタグだけの規則。精度は保証しない）。基準を満たさない候補は、自動採用せず確認待ちにする */
+const SEM_STOP=new Set('a an the of in on at and or with for to from dark light night day close up slow motion empty old new beautiful nature background view video footage shot scene room'.split(' '));
+const SEM_FILL=['coffee','cup','mug','glasses','eyeglasses','flower','flowers','blossom','petal','food','dessert','cake','wedding','party','cartoon','animation','illustration','toy','baby','cat','dog','puppy','handshake','meeting','laptop'];
+function semCheck(c,sp){const tg=(c.tags||[]).join(' ').toLowerCase(),core=String(c.q||'').toLowerCase().split(/\s+/).filter(t=>t&&!SEM_STOP.has(t)),hit=core.filter(t=>tg.includes(t)).length,cov=core.length?hit/core.length:1;
+ const cx=((sp&&sp.queries||[]).join(' ')+' '+(sp&&sp.line||'')+' '+String(c.q||'')).toLowerCase(),fill=SEM_FILL.filter(w=>new RegExp('\\b'+w+'\\b').test(tg)&&!cx.includes(w)),why=[];
+ if(cov<.34)why.push('検索語の中心語（'+core.join('・')+'）が候補のタグと一致しません');if(fill.length)why.push('場面の意図にないタグ（'+fill.join('・')+'）があります');return{ok:!why.length,cov:+cov.toFixed(2),fill,why}}
+const autoOk=c=>(!c.sem||c.sem.ok)&&(c.score||0)>=60;
+const dupOf=(c,i)=>!!(c.creator&&S.clips.some((q,j)=>j!==i&&q&&q.meta&&q.meta.by===c.creator&&q.srcDur&&Math.abs(q.srcDur-(c.dur||0))<.3));
+function pickAuto(i,b,used){const cs=b.cands||[],ok=c=>!used.has(c.provider+':'+c.id)&&autoOk(c),k=cs.findIndex(c=>ok(c)&&!dupOf(c,i));return k>=0?k:cs.findIndex(ok)}/* 同じ作者・ほぼ同じ長さは、同じ撮影の可能性として後回しにするだけ（他に基準を満たす候補がなければ採用）。確認待ちを増やさないため */
+function holdMsg(b){const w=(b.cands&&b.cands[0]&&b.cands[0].sem&&b.cands[0].sem.why)||[];return '確認待ち: 自動採用の基準（検索語の中心語がタグに一致／場面の意図にないタグがない／提案点60以上／他の場面と重複しない）を満たす候補がないため、自動採用していません。'+(w.length?'理由: '+w.join('／')+'。':'')}
 function rateOkP(p){const P=PROV[p],a=(BT.rate[p]=BT.rate[p]||[]),now=Date.now();while(a.length&&now-a[0]>P.limit.ms)a.shift();if(a.length>=P.limit.n)return false;a.push(now);return true}
 const SC_TTL=864e5;
 function scGet(k){try{const c=JSON.parse(localStorage.getItem(NS+'cp_scache')||'{}'),x=c[k];return x&&Date.now()-x.t<SC_TTL?x.d:null}catch{return null}}
@@ -1001,7 +1023,7 @@ async function batchApply(i,k){const b=bstat(i),c=b.cands[k];if(!c)throw coded('
  const meta={src:PROV[c.provider].srcLabel,url:c.page,by:c.creator||'',lic:T.license||'',ok:false,inp:0,at:new Date().toISOString().slice(0,10)};
  const prev=S.clips[i];const ok=await attachClip(i,new File([blob],key.replace(':','-')+'.mp4',{type:blob.type||'video/mp4'}),meta,{pend:true,inboxKey:key});
  if(!ok){S.clips[i]=prev;b.st=was==='downloading'||was==='searching'?'failed':was;throw coded('EMPTY','素材を読み込めませんでした')}
- b.sel=k;b.st='done';b.msg=reused?'取得済みの素材を再利用しました':'';b.fix='';b.rec={provider:c.provider,id:c.id,pageUrl:c.page,creator:c.creator||'',creatorUrl:c.creatorUrl||'',license:T.license||'',licenseUrl:T.url||'',termsCheckedOn:T.checked||'',fetchedAt:new Date().toISOString(),credit:'Video by '+(c.creator||'(作者名不明)')+' from '+(T.name||c.provider)+' ('+c.page+')',query:c.q,score:c.score,variant:{name:c.vname||'',w:c.fw||c.w,h:c.fh||c.h,bytes:c.fsize||0,reason:c.vreason||''}};
+ if(S.clips[i])S.clips[i].srcDur=c.dur||0;b.sel=k;b.st='done';b.msg=reused?'取得済みの素材を再利用しました':'';b.fix='';b.rec={provider:c.provider,id:c.id,pageUrl:c.page,creator:c.creator||'',creatorUrl:c.creatorUrl||'',license:T.license||'',licenseUrl:T.url||'',termsCheckedOn:T.checked||'',fetchedAt:new Date().toISOString(),credit:'Video by '+(c.creator||'(作者名不明)')+' from '+(T.name||c.provider)+' ('+c.page+')',query:c.q,score:c.score,variant:{name:c.vname||'',w:c.fw||c.w,h:c.fh||c.h,bytes:c.fsize||0,reason:c.vreason||''}};
  $('cs'+i)&&([...$('cs'+i).options].some(o=>o.value===meta.src)&&($('cs'+i).value=meta.src));if($('cu'+i)){$('cu'+i).value=meta.url;$('cc'+i).value=meta.by;$('cl'+i).value=meta.lic;$('ck'+i).checked=false}
  ledger();return true}
 async function libCands(i,sp){const used=usedKeys(i),out=[];for(const it of await inboxAll()){if(!it.key||used.has(it.key)||!it.meta||!it.meta.auto)continue;const kp=String(it.key).split(':'),prov=kp[0],id=kp.slice(1).join(':');if(!PROV[prov])continue;const tags=(it.meta.tags||[]).map(x=>String(x).toLowerCase());if(!tags.length)continue;let best=null;
@@ -1014,10 +1036,10 @@ async function batchScene(i,mode){const sp=sceneSpec(i),b=bstat(i);if(!S.dj||!sp
  /* 実通信中は1場面につき検索1回（承認枠の範囲に収める） */
  if(!libHit)for(const q of ((BT.net&&BT.net.real)?sp.queries.slice(0,1):sp.queries)){try{cand.push(...await provSearch(BT.prov,q,{minH:sp.minH}))}catch(e){if(isGlobalErr(e))throw e;lastE=e}}
  /* 同じ作者の素材は品質を超えない範囲（最大+3点）でだけ優先する。上限は設けない */
- const L=cand.filter(c=>{const k=c.provider+':'+c.id;if(seen.has(k)||usedA.has(k)||(!c.file&&!c.lib))return false;seen.add(k);return true}).map(c=>Object.assign({},c,{score:0,_s:scoreC(c,sp.need,sp.avoid,sp.minH)})).filter(c=>!c._s.bad).map(c=>{const same=!!(c.creator&&cc[c.creator]);c.score=Math.min(100,c._s.score+(same?3:0));c.warn=[];c.same=same;const up=c.fh?1920/c.fh:0;c.up=up?+up.toFixed(2):null;if(c.dur<sp.need)c.warn.push('尺が短い（'+c.dur+'秒）');if(c.h<c.w)c.warn.push('横向き（縦に切り抜きます）');if(up>1.5)c.warn.push('縦1920pxへの拡大が大きい（約×'+up.toFixed(1)+'）。画質が落ちる可能性');if(c._s.res<1&&up<=1.5)c.warn.push('解像度が設計値未満');delete c._s;return c}).sort((a,b)=>b.score-a.score).slice(0,mode==='review'?5:3);
+ const L=cand.filter(c=>{const k=c.provider+':'+c.id;if(seen.has(k)||usedA.has(k)||(!c.file&&!c.lib))return false;seen.add(k);return true}).map(c=>Object.assign({},c,{score:0,_s:scoreC(c,sp.need,sp.avoid,sp.minH)})).filter(c=>!c._s.bad).map(c=>{const same=!!(c.creator&&cc[c.creator]);c.score=Math.min(100,c._s.score+(same?3:0));c.warn=[];c.same=same;const up=c.fh?1920/c.fh:0;c.up=up?+up.toFixed(2):null;if(c.dur<sp.need)c.warn.push('尺が短い（'+c.dur+'秒）');if(c.h<c.w)c.warn.push('横向き（縦に切り抜きます）');if(up>1.5)c.warn.push('縦1920pxへの拡大が大きい（約×'+up.toFixed(1)+'）。画質が落ちる可能性');if(c._s.res<1&&up<=1.5)c.warn.push('解像度が設計値未満');c.sem=semCheck(c,sp);if(c.sem.fill.length)c.score=Math.max(0,c.score-15*Math.min(3,c.sem.fill.length));c.sem.why.forEach(w=>c.warn.push(w));delete c._s;return c}).sort((a,b)=>b.score-a.score).slice(0,mode==='review'?5:3);
  if(!L.length)throw lastE||coded('NOCAND','条件に合う候補がありません');b.cands=L;
  if(mode==='review'){b.msg='';b.fix='';if(!(S.clips[i]&&b.rec)){b.sel=0;b.st='cand'}else b.sel=-1;return}
- await batchApply(i,0)}
+ const k0=L.findIndex(c=>autoOk(c));if(k0<0){b.sel=0;b.st='cand';b.msg=holdMsg(b);b.fix='候補を見て、場面に合うものを選んでください';return}await batchApply(i,k0)}
 const PRODLOG={ops:0,auto0:null,auto1:null};try{document.addEventListener('click',e=>{if(e.target&&e.target.closest&&e.target.closest('button,input,select,summary'))PRODLOG.ops++},true)}catch{}
 function prodSummary(){return{manualTaps:PRODLOG.ops,autoMaterialSec:PRODLOG.auto0&&PRODLOG.auto1?+((PRODLOG.auto1-PRODLOG.auto0)/1000).toFixed(1):null,note:'画面の操作回数（ボタン・入力・選択）。自動取得の所要時間は、検索から採用までの合計'}}
 /* 構図の自動推定（モデル不使用・端末内の簡易計算）: 縮小した1コマの輪郭の強さの重心を被写体位置とみなす。横向き素材の縦クロップで中央固定による見切れを減らす目的。実機での目視確認が必要な推定であり、品質の保証ではない。手動指定は上書きしない */
@@ -1053,9 +1075,10 @@ async function batchPick(i,k){const b=bstat(i);if(b.lock)return{ok:false,msg:'�
 async function batchAdopt(i,k,down){const b=bstat(i);if(b.lock)return{ok:false,msg:'ロック中です。先にロックを外してください'};if(!b.cands||!b.cands[k])return{ok:false,msg:'候補がありません'};const old=b.sel;if(down)b.cands[k].allowDown=true;
  try{await batchApply(i,k);btRender();pjSave(false).catch(()=>{});return{ok:true,sel:k}}catch(e){b.sel=old;b.st=S.clips[i]&&b.rec?'done':'cand';b.msg=redact(e.message);b.fix=errFix(e);btRender();return{ok:false,msg:b.msg+'。'+b.fix}}}
 async function batchAdoptTop(){if(BT.run)return{ok:false,msg:'処理中です'};let n=0,fail=0,halt='';const N=S.sc.length-1;
- if(BT.net&&BT.net.real){let needD=0;for(let i=0;i<N;i++){const b=bstat(i);if(b.lock||b.st!=='cand')continue;const u=usedKeys(i),k=(b.cands||[]).findIndex(c=>!u.has(c.provider+':'+c.id));if(k>=0&&!b.cands[k].lib)needD++}const remD=REAL.lim.d-realCnt().d;if(needD>remD){const m='通信枠が足りません（取得が必要な場面 '+needD+'／残り動画 '+remD+'本）。通信は行っていません';bprog(1,m);return{ok:false,done:0,failed:0,halt:m}}}
+ if(BT.net&&BT.net.real){let needD=0;for(let i=0;i<N;i++){const b=bstat(i);if(b.lock||b.st!=='cand')continue;const u=usedKeys(i),k=pickAuto(i,b,u);if(k>=0&&!b.cands[k].lib)needD++}const remD=REAL.lim.d-realCnt().d;if(needD>remD){const m='通信枠が足りません（取得が必要な場面 '+needD+'／残り動画 '+remD+'本）。通信は行っていません';bprog(1,m);return{ok:false,done:0,failed:0,halt:m}}}
  BT.run=true;BT.stop=false;
- try{for(let i=0;i<N;i++){if(BT.stop){halt='中断しました。ここまでの結果は保存されています';break}const b=bstat(i);if(b.lock||b.st!=='cand')continue;const used=usedKeys(i),k=b.cands.findIndex(c=>!used.has(c.provider+':'+c.id));
+ try{for(let i=0;i<N;i++){if(BT.stop){halt='中断しました。ここまでの結果は保存されています';break}const b=bstat(i);if(b.lock||b.st!=='cand')continue;const used=usedKeys(i),k=pickAuto(i,b,used);
+   if(k<0&&b.cands.some(c=>!used.has(c.provider+':'+c.id))){b.st='cand';b.msg=holdMsg(b);b.fix='候補を見て、場面に合うものを選んでください';continue}
    if(k<0){b.st='failed';b.msg='候補がすべて他の場面で使われています';b.fix='検索語を変えるか、手動で取り込んでください';fail++;continue}
    bprog(i/N,'場面'+(i+1)+'/'+N+'を取得中…');try{await batchApply(i,k);n++}catch(e){b.st='cand';b.msg=redact(e.message);b.fix=errFix(e);fail++;if(isGlobalErr(e)){halt=b.msg+'。'+b.fix;break}}
    btRender();pjSave(false).catch(()=>{})}}
@@ -1066,7 +1089,8 @@ async function rightsConfirmAll(){if(!$('bokc').checked)return{ok:false,msg:'先
  for(let i=0;i<S.clips.length;i++){const c=S.clips[i];if(!c||!c.pend)continue;c.meta.ok=true;c.pend=false;if($('ck'+i))$('ck'+i).checked=true;n++;
   if(db&&c.inboxKey){try{const x=(await inboxAll()).find(q=>q.key===c.inboxKey);if(x){x.meta.ownerConfirmed=true;await new Promise(ok=>{const t=db.transaction('clips','readwrite');t.objectStore('clips').put(x);t.oncomplete=ok;t.onerror=ok})}}catch{}}}
  ledger();btRender();pjSave(true).catch(()=>{});return{ok:true,n,msg:n+'場面の権利確認を確定しました'}}
-function rightsGate(){const p=S.clips.map((c,i)=>c&&c.pend?S.sc[i].id:null).filter(Boolean);return p.length?'⚠ 権利確認が未了の自動取得素材があります（'+p.join('、')+'）。「素材の一括自動取得」の一覧で内容と権利を確認し、「権利確認を確定する」を押してから書き出してください':null}
+function rightsOk(c){return !!(c&&c.meta&&c.meta.ok===true&&!c.pend)}
+function rightsGate(){const p=S.clips.map((c,i)=>c&&!rightsOk(c)?S.sc[i].id:null).filter(Boolean);return p.length?'⚠ 権利確認が未了、または確認状態が不明な素材があります（'+p.join('、')+'）。「素材の一括自動取得」の一覧で内容と権利を確認し、「権利確認を確定する」を押してから書き出してください':null}
 /* メモリ配慮: 場面が多いときは、現在・前後の場面以外の動画デコーダーを手放し、必要になったときに読み直す */
 const LIVEMAX=6;
 function liveCount(){return S.clips.filter(c=>c&&c.el&&!c.rel).length}
