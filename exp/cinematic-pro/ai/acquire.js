@@ -7,7 +7,7 @@
 export const TARGET={model:'Xenova/clip-vit-base-patch32',rev:'6b7c523703ae26e39be4b03774966f8571c7f523',lib:'3.8.1',
  hfFiles:['config.json','merges.txt','preprocessor_config.json','special_tokens_map.json','tokenizer.json','tokenizer_config.json','vocab.json','onnx/vision_model_uint8.onnx','onnx/text_model_uint8.onnx'],
  ortRe:/^\/dist\/ort-wasm-simd-threaded\.jsep\.(mjs|wasm)$/};
-export const ALLOWED_HOSTS=['huggingface.co','cdn.jsdelivr.net','data.jsdelivr.com'];
+export const ALLOWED_HOSTS=['huggingface.co','cdn.jsdelivr.net','data.jsdelivr.com'];   // 取得開始URLの許可。リダイレクト先 cas-bridge.xethub.hf.co は、CSP（connect-src）でのみ許可（ワイルドカードなし）
 export const CACHE='bsai-clip-b32-'+TARGET.rev.slice(0,7)+'-lib'+TARGET.lib+'-v1',MK='https://bs.local/__manifest.json',MAXTRY=2;
 const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join(''),b64=b=>btoa(String.fromCharCode(...new Uint8Array(b)));
 export async function hashOf(buf,alg){if(alg==='sha256'){const d=await crypto.subtle.digest('SHA-256',buf);return{hex:hex(d),b64:b64(d)}}
@@ -41,13 +41,15 @@ export async function status(deep){const m=await mget(),c=await caches.open(CACH
 export async function storageInfo(){const e=navigator.storage&&navigator.storage.estimate?await navigator.storage.estimate():null;return{usage:e?e.usage:null,quota:e?e.quota:null,persisted:navigator.storage&&navigator.storage.persisted?await navigator.storage.persisted():null}}
 export async function clearAll(){await caches.delete(CACHE)}
 /* 2. 取得（承認コードの一致が必要）。中断可能。失敗時は原因を返す。ファイル単位で復旧（取得済み・検証済みは再取得しない） */
+export async function savedPlan(){const m=await mget();return m.plan||null}
 export async function download(plan,code,{onProgress,signal,persist}={}){
  if(!plan||!plan.files||code!==plan.code)throw new Error('承認コードが一致しません。取得しません');
  const si=await storageInfo();if(si.quota!=null&&si.usage!=null&&plan.total*1.1>si.quota-si.usage)throw new Error('保存容量が足りません（必要 '+Math.round(plan.total*1.1/1048576)+' MB／空き '+Math.round((si.quota-si.usage)/1048576)+' MB）');
  if(persist&&navigator.storage&&navigator.storage.persist){try{await navigator.storage.persist()}catch{}}
  const m=await mget(),c=await caches.open(CACHE),res=[];let done=0;
- m.expect=plan.files.map(f=>f.name);await mput(m);
+ m.expect=plan.files.map(f=>f.name);m.plan=plan;await mput(m);
  for(const f of plan.files){const have=m.files.find(x=>x.name===f.name&&x.url===f.url&&x.verified);if(have&&await c.match('https://bs.local/f/'+f.name)){res.push({name:f.name,state:'既に保存済み・再取得なし'});done+=f.size;continue}
+  window.__bsCur={name:f.name,url:f.url,size:f.size};
   let lastErr=null,ok=false;
   for(let t=1;t<=MAXTRY&&!ok;t++){if(signal&&signal.aborted)throw new Error('中断しました');
    try{const r=await net(f.url,{signal});if(!r.ok)throw new Error('HTTP '+r.status);const rd=r.body.getReader(),parts=[];let got=0;
